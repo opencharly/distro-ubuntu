@@ -33,7 +33,7 @@ Canonical files:
 - `.github/workflows/tag-on-merge.yml` — CalVer tag + `CHANGELOG/` on merge.
 - `README.md` — user overview only; never agent guidance.
 
-## Load these skills first (R0)
+## Load these skills first (C0)
 
 - `/charly-distros:ubuntu` — the Ubuntu 26.04 base image (adopt-mode uid-1000
   `ubuntu`).
