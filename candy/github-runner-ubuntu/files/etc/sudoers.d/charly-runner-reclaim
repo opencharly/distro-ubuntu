@@ -1,0 +1,3 @@
+# Installed by the github-runner-ubuntu candy: the runner user may run the
+# job-completed page-cache reclaim as root, and nothing else.
+ubuntu ALL=(root) NOPASSWD: /usr/local/sbin/charly-runner-reclaim

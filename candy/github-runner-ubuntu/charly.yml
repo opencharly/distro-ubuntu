@@ -132,6 +132,25 @@ github-runner-ubuntu:
               mode: "0755"
               run_as: root
               id: "file-06-register-runners"
+            # A finished job's build output stays in the guest page cache, clean and cold,
+            # until the guest is under pressure, so the VM's RAM fills with cache it never
+            # reads again and the host never gets it back. The runner's job-completed hook
+            # reclaims the file pages charged to the runner's own service cgroup; with the
+            # VM's free page reporting the freed pages return to the host. It runs as the
+            # runner user through ONE sudoers entry scoped to this one command — never a
+            # general sudo grant.
+            - run: "install /usr/local/sbin/charly-runner-reclaim as 0755"
+              copy: "files/usr/local/sbin/charly-runner-reclaim"
+              to: "/usr/local/sbin/charly-runner-reclaim"
+              mode: "0755"
+              run_as: root
+              id: "file-runner-reclaim"
+            - run: "install /etc/sudoers.d/charly-runner-reclaim as 0440"
+              copy: "files/etc/sudoers.d/charly-runner-reclaim"
+              to: "/etc/sudoers.d/charly-runner-reclaim"
+              mode: "0440"
+              run_as: root
+              id: "file-runner-reclaim-sudoers"
             # The enterprise k3s validations need br_netfilter and the bridge sysctls. They
             # are HOST root operations, and the runner deliberately has no passwordless
             # sudo, so the image carries them at boot instead of the workflow doing it.
@@ -450,6 +469,7 @@ github-runner-ubuntu:
               content: |
                   GOPATH=/home/ubuntu/.cache/charly/go/path
                   GOMODCACHE=/home/ubuntu/.cache/charly/go/mod
+                  ACTIONS_RUNNER_HOOK_JOB_COMPLETED=/usr/local/sbin/charly-runner-reclaim
             # The label set used to live in two files (`/etc/charly-runner-labels` and
             # `-org`), a second source that could drift from the registration command.
             # `charly-register-runners` takes `RUNNER_LABELS` directly, so the files are
@@ -511,6 +531,32 @@ github-runner-ubuntu:
                   set -euo pipefail
                   # Absent OR empty is correct; a set value changes what jobs observe.
                   ! grep -q '^DOCKER_HOST=' /home/ubuntu/actions-runner-base/.env 2>/dev/null
+            # The hook must be wired AND able to run: the .env line names it, the sudoers
+            # entry is valid and grants exactly it, and the script works end to end. The
+            # functional probe charges 64 MiB of written file pages to a transient
+            # actions.runner.*.service cgroup and asserts the hook reclaims them, so the
+            # check fails if the reclaim path is broken, not only if a file is missing.
+            - check: the runner's job-completed hook reclaims a finished job's page cache
+              id: check-runner-reclaim-hook
+              run_as: root
+              context: [runtime]
+              command: |
+                  set -euo pipefail
+                  grep -qx 'ACTIONS_RUNNER_HOOK_JOB_COMPLETED=/usr/local/sbin/charly-runner-reclaim' /home/ubuntu/actions-runner-base/.env
+                  test -x /usr/local/sbin/charly-runner-reclaim
+                  visudo -cf /etc/sudoers.d/charly-runner-reclaim
+                  sudo -l -U ubuntu | grep -q 'NOPASSWD: /usr/local/sbin/charly-runner-reclaim'
+                  unit=actions.runner.charly-reclaim-probe.service
+                  systemd-run --quiet --unit="$unit" --uid=ubuntu sh -c 'f=$(mktemp); dd if=/dev/urandom of="$f" bs=1M count=64 status=none; sync; out=$(/usr/local/sbin/charly-runner-reclaim); rm -f "$f"; echo "$out" > /tmp/charly-reclaim-probe.out; exec sleep 300'
+                  for _ in $(seq 1 60); do [ -s /tmp/charly-reclaim-probe.out ] && break; sleep 1; done
+                  systemctl stop "$unit"
+                  cat /tmp/charly-reclaim-probe.out
+                  # Reclaimed, from at least the 64 MiB written, down to fewer MiB than before.
+                  # The MiB figures are read out and compared as numbers: a comparison on the
+                  # whole line would compare the unit word and pass even when nothing was freed.
+                  nums=$(sed -n 's/.*file pages \([0-9][0-9]*\) MiB -> \([0-9][0-9]*\) MiB.*/\1 \2/p' /tmp/charly-reclaim-probe.out)
+                  [ -n "$nums" ] && [ "${nums%% *}" -ge 64 ] && [ "${nums##* }" -lt "${nums%% *}" ]
+                  rm -f /tmp/charly-reclaim-probe.out
             - check: the one registration script is installed, executable and self-describing
               id: check-register-runners
               run_as: root
