@@ -98,7 +98,6 @@ githubrunner-ubuntu-disk:
         # against the P4 spike's ubuntu-runner-disk, which had exactly these fields and worked.
         ssh:
             user: ubuntu
-            port_auto: true
             key_source: generate
         cloud_init:
             timezone: UTC
@@ -134,7 +133,7 @@ githubrunner-ubuntu:
         machine: q35
         firmware: uefi-insecure
         network: {mode: user}
-        ssh: {user: ubuntu, port_auto: true, key_source: generate}
+        ssh: {user: ubuntu, key_source: generate}
         # The recipe — Docker, the co-tenant daemon split, both timers, the store GC, the
         # runner tree — is NOT here any more. It is `candy/github-runner-ubuntu`, one
         # canonical home composed by the deploy of each substrate's bed --
@@ -505,8 +504,8 @@ check-githubrunner-ubuntu-vm:
         lifecycle: dev
         description: |
             Sole R10 proof of the co-tenant-safe CI-runner VM recipe. Boots the
-            githubrunner-ubuntu cloud_image VM (UEFI-insecure, q35, 128 GiB, auto-allocated
-            ssh port) and asserts, from inside the guest, the six things the host `no`
+            githubrunner-ubuntu cloud_image VM (UEFI-insecure, q35, 128 GiB, a derived
+            ssh host port) and asserts, from inside the guest, the six things the host `no`
             fleet depends on: Docker client+server are exactly 29.4.0 as the CI's
             setup-test-docker asserts; the daemon is `docker-ci.service` on
             /run/docker-ci.sock while the stock docker.service/socket are inactive;
@@ -853,7 +852,7 @@ check-ubuntu-debootstrap-vm:
         from: ubuntu-debootstrap
         disposable: true
         lifecycle: dev
-        description: Sole proof the charly toolchain installs on a from-scratch debootstrap Ubuntu 26.04 VM — the charly candy's copy step lands the binary at /usr/bin/charly, the composed virtualization/gocryptfs/socat layers install their deps, and the tailscale apt-repo distro-cascade deterministically picks ubuntu/resolute. Boots the ubuntu-debootstrap VM under libvirt/QEMU (UEFI-insecure, q35, ext4, an auto-allocated ssh port), overlays the charly candy via add_candy, then runs four guest command checks — the binary present and executable at /usr/bin/charly (CHARLY-BINARY-OK), the welded command plugins dispatching project-less (WELDED-CMD-PROJECT-LESS-OK), the tailscale package installed (TAILSCALE-PKG-OK), and grep of tailscale.list for 'stable/ubuntu resolute'.
+        description: Sole proof the charly toolchain installs on a from-scratch debootstrap Ubuntu 26.04 VM — the charly candy's copy step lands the binary at /usr/bin/charly, the composed virtualization/gocryptfs/socat layers install their deps, and the tailscale apt-repo distro-cascade deterministically picks ubuntu/resolute. Boots the ubuntu-debootstrap VM under libvirt/QEMU (UEFI-insecure, q35, ext4, a derived ssh host port), overlays the charly candy via add_candy, then runs four guest command checks — the binary present and executable at /usr/bin/charly (CHARLY-BINARY-OK), the welded command plugins dispatching project-less (WELDED-CMD-PROJECT-LESS-OK), the tailscale package installed (TAILSCALE-PKG-OK), and grep of tailscale.list for 'stable/ubuntu resolute'.
         # charly binary install witness: the charly candy's copy step lands the
         # in-development binary at /usr/bin/charly (the localpkg package install is
         # removed by the remove-candy-localpkg cutover). Every assertion below is
@@ -871,7 +870,9 @@ check-ubuntu-debootstrap-vm:
             # `the "vm" deploy substrate is not available in this project — its deploy plugin
             # (plugin-deploy-vm) is not in the candy closure`. Same remedy and same measured
             # error as distro-cachyos's VM beds and charly-ubuntu's check-ubuntu-repo.
-            - '@github.com/opencharly/plugin-deploy-vm/candy/plugin-deploy-vm:v2026.314.0712'
+            # The pin reads the deployment's recorded `ssh` publication to reach the guest
+            # (D-PUB-3), so the bed proves the derived ssh host port, never a fixed one.
+            - '@github.com/opencharly/plugin-deploy-vm/candy/plugin-deploy-vm:v2026.336.2345'
         install_opts:
             allow_repo_changes: true
             allow_root_tasks: true
@@ -947,10 +948,11 @@ ubuntu-debootstrap:
             mode: user
         ssh:
             user: ubuntu
-            # port_auto: the runner allocates a free host SSH port and persists it
-            # in vm_state — no manual deconfliction, so this disposable bed runs
-            # concurrently with any other VM bed AND the cachyos-gpu operator VM.
-            port_auto: true
+            # No host SSH port is authored: the guest's ssh is the deployment's
+            # `ssh` publication, whose port charly derives from the deployment's
+            # identity within port_range and records in state (D-PUB-3) — no
+            # manual deconfliction, so this disposable bed runs concurrently with
+            # any other VM bed AND the cachyos-gpu operator VM.
             key_source: generate
         cloud_init:
             # The ubuntu account (sudo NOPASSWD + /bin/bash + ssh key +
