@@ -105,7 +105,7 @@ config schema is newer than the binary supports).
   `ubuntu-debootstrap-builder` — composed into every image that carries one of
   them, with the bodies beside it under `.agents/skills/<name>/SKILL.md`.
 - `box/<name>/charly.yml` — one manifest per image / builder / VM box.
-- `.github/workflows/tag-on-merge.yml` — CalVer tag + `CHANGELOG/` on merge.
+- `.github/workflows/tag-on-merge.yml` — the CalVer tag at every merge commit.
 - `README.md` — this user overview.
 
 ## Related
