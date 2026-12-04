@@ -2,6 +2,11 @@ ubuntu-debootstrap:
     candy:
         # Layerless `from: builder:debootstrap` image (a bootstrap base).
         from: builder:debootstrap
+        platform:
+            - linux/amd64
+        merge:
+            auto: false
+            max_mb: 128
         bootstrap_builder_image: ubuntu-debootstrap-builder
         build:
             - deb
