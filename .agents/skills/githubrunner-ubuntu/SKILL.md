@@ -5,7 +5,7 @@ description: |-
   runs the Blacksmith-shaped CI of opencharly/openclaw-enterprise on host `no`,
   with a rootful Docker daemon pinned to the version the CI asserts, a
   co-tenant-safe daemon/socket split for several runners on one host, a docker
-  store GC, and the disposable `check-githubrunner-ubuntu-vm` R10 bed.
+  store GC, and the disposable `check-githubrunner-ubuntu-vm` C11 bed.
   MUST be invoked before editing `githubrunner-ubuntu`, its cloud-init recipe, or
   its bed — and before troubleshooting a CI job that fails on a runner.
 ---
@@ -86,7 +86,7 @@ re-registers. A fleet that must serve the Blacksmith-shaped workflows passes
 their label set explicitly, e.g.
 `RUNNER_LABELS=opencharly,blacksmith-8vcpu-ubuntu-2404,blacksmith-16vcpu-ubuntu-2404,blacksmith-32vcpu-ubuntu-2404`.
 
-## R10 gate
+## C11 gate
 
 ```bash
 charly check run check-githubrunner-ubuntu-vm

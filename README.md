@@ -18,7 +18,7 @@ carries both distro configs, so the inheritance resolves with no import.
 | Base / builder | `ubuntu` (base), `ubuntu-builder` (pixi/npm/cargo multi-stage builder) |
 | Images | `ubuntu-debootstrap-builder` (`base: debian:13`), `ubuntu-debootstrap` (`from: builder:debootstrap`) |
 | VM | `ubuntu-debootstrap` (bootstrap-from-scratch via `debootstrap`), `githubrunner-ubuntu` (co-tenant-safe CI-runner VM for the org's self-hosted fleet) |
-| Check bed | `check-ubuntu-debootstrap-vm` (disposable bootstrap-VM bed), `check-githubrunner-ubuntu-vm` (CI-runner VM R10 bed) |
+| Check bed | `check-ubuntu-debootstrap-vm` (disposable bootstrap-VM bed), `check-githubrunner-ubuntu-vm` (CI-runner VM C11 bed) |
 
 The `ubuntu` base runs as uid-1000 `ubuntu` via **adopt mode** — the upstream
 `ubuntu:26.04` image ships a pre-existing `ubuntu:ubuntu` account, and the
@@ -77,7 +77,7 @@ the buildkit builders cancelled lanes leak (13 of them held 84 GB and filled the
 a capped journal, and unprivileged user namespaces enabled for bwrap-sandboxed lanes.
 
 ```bash
-# The R10 gate (disposable VM, no secret, registers no runner):
+# The C11 gate (disposable VM, no secret, registers no runner):
 charly check run check-githubrunner-ubuntu-vm
 ```
 
