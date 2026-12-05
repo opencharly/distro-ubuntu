@@ -1,6 +1,11 @@
 ubuntu-debootstrap-builder:
     candy:
         base: debian:13
+        platform:
+            - linux/amd64
+        merge:
+            auto: false
+            max_mb: 128
         build:
             - deb
         distro:
