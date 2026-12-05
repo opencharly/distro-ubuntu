@@ -547,16 +547,15 @@ github-runner-ubuntu:
                   visudo -cf /etc/sudoers.d/charly-runner-reclaim
                   sudo -l -U ubuntu | grep -q 'NOPASSWD: /usr/local/sbin/charly-runner-reclaim'
                   unit=actions.runner.charly-reclaim-probe.service
-                  systemd-run --quiet --unit="$unit" --uid=ubuntu sh -c 'f=$(mktemp); dd if=/dev/urandom of="$f" bs=1M count=64 status=none; sync; out=$(/usr/local/sbin/charly-runner-reclaim); rm -f "$f"; echo "$out" > /tmp/charly-reclaim-probe.out; exec sleep 300'
-                  for _ in $(seq 1 60); do [ -s /tmp/charly-reclaim-probe.out ] && break; sleep 1; done
-                  systemctl stop "$unit"
-                  cat /tmp/charly-reclaim-probe.out
+                  # Synchronous: the transient unit runs to completion and its output is the step's
+                  # own stdout, so there is no liveness poll and no timer keeping the unit alive.
+                  out=$(systemd-run --quiet --wait --pipe --unit="$unit" --uid=ubuntu sh -c 'f=$(mktemp); dd if=/dev/urandom of="$f" bs=1M count=64 status=none; sync; /usr/local/sbin/charly-runner-reclaim; rm -f "$f"')
+                  printf '%s\n' "$out"
                   # Reclaimed, from at least the 64 MiB written, down to fewer MiB than before.
                   # The MiB figures are read out and compared as numbers: a comparison on the
                   # whole line would compare the unit word and pass even when nothing was freed.
-                  nums=$(sed -n 's/.*file pages \([0-9][0-9]*\) MiB -> \([0-9][0-9]*\) MiB.*/\1 \2/p' /tmp/charly-reclaim-probe.out)
+                  nums=$(printf '%s\n' "$out" | sed -n 's/.*file pages \([0-9][0-9]*\) MiB -> \([0-9][0-9]*\) MiB.*/\1 \2/p')
                   [ -n "$nums" ] && [ "${nums%% *}" -ge 64 ] && [ "${nums##* }" -lt "${nums%% *}" ]
-                  rm -f /tmp/charly-reclaim-probe.out
             - check: the one registration script is installed, executable and self-describing
               id: check-register-runners
               run_as: root
