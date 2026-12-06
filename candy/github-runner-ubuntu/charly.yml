@@ -546,12 +546,24 @@ github-runner-ubuntu:
                   # The base .env is the TEMPLATE: config.sh copies it into each runner root at
                   # registration, and the runner reads ITS OWN copy. A root registered before a
                   # change to the template keeps the stale line, and the runner then rejects the
-                  # hook while the template reads correct — measured on the live fleet. So every
-                  # root that exists must carry the same line as the template.
+                  # hook while the template reads correct. So every root that exists must carry
+                  # the same line as the template.
                   for f in /home/ubuntu/actions-runner/*/.env; do
                     [ -e "$f" ] || continue
                     grep -qx 'ACTIONS_RUNNER_HOOK_JOB_COMPLETED=/usr/local/sbin/charly-runner-reclaim.sh' "$f"
                   done
+                  # A fresh guest has no runner root yet, so that loop passes without reading a
+                  # file. Prove the assertion discriminates before trusting the pass: a stale
+                  # line in a fixture must fail the same grep.
+                  probe=$(mktemp -d)
+                  mkdir -p "$probe/stale"
+                  printf 'ACTIONS_RUNNER_HOOK_JOB_COMPLETED=/usr/local/sbin/charly-runner-reclaim\n' > "$probe/stale/.env"
+                  if grep -qx 'ACTIONS_RUNNER_HOOK_JOB_COMPLETED=/usr/local/sbin/charly-runner-reclaim.sh' "$probe/stale/.env"; then
+                    echo "the runner-root hook assertion accepts a stale line" >&2
+                    rm -rf "$probe"
+                    exit 1
+                  fi
+                  rm -rf "$probe"
                   test -x /usr/local/sbin/charly-runner-reclaim.sh
                   visudo -cf /etc/sudoers.d/charly-runner-reclaim
                   sudo -l -U ubuntu | grep -q 'NOPASSWD: /usr/local/sbin/charly-runner-reclaim.sh'
