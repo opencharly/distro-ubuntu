@@ -139,9 +139,9 @@ github-runner-ubuntu:
             # VM's free page reporting the freed pages return to the host. It runs as the
             # runner user through ONE sudoers entry scoped to this one command — never a
             # general sudo grant.
-            - run: "install /usr/local/sbin/charly-runner-reclaim as 0755"
-              copy: "files/usr/local/sbin/charly-runner-reclaim"
-              to: "/usr/local/sbin/charly-runner-reclaim"
+            - run: "install /usr/local/sbin/charly-runner-reclaim.sh as 0755"
+              copy: "files/usr/local/sbin/charly-runner-reclaim.sh"
+              to: "/usr/local/sbin/charly-runner-reclaim.sh"
               mode: "0755"
               run_as: root
               id: "file-runner-reclaim"
@@ -469,7 +469,7 @@ github-runner-ubuntu:
               content: |
                   GOPATH=/home/ubuntu/.cache/charly/go/path
                   GOMODCACHE=/home/ubuntu/.cache/charly/go/mod
-                  ACTIONS_RUNNER_HOOK_JOB_COMPLETED=/usr/local/sbin/charly-runner-reclaim
+                  ACTIONS_RUNNER_HOOK_JOB_COMPLETED=/usr/local/sbin/charly-runner-reclaim.sh
             # The label set used to live in two files (`/etc/charly-runner-labels` and
             # `-org`), a second source that could drift from the registration command.
             # `charly-register-runners` takes `RUNNER_LABELS` directly, so the files are
@@ -531,7 +531,8 @@ github-runner-ubuntu:
                   set -euo pipefail
                   # Absent OR empty is correct; a set value changes what jobs observe.
                   ! grep -q '^DOCKER_HOST=' /home/ubuntu/actions-runner-base/.env 2>/dev/null
-            # The hook must be wired AND able to run: the .env line names it, the sudoers
+            # The hook must be wired AND able to run: the .env line names it with the extension the
+            # runner accepts, the sudoers
             # entry is valid and grants exactly it, and the script works end to end. The
             # functional probe charges 64 MiB of written file pages to a transient
             # actions.runner.*.service cgroup and asserts the hook reclaims them, so the
@@ -542,14 +543,22 @@ github-runner-ubuntu:
               context: [runtime]
               command: |
                   set -euo pipefail
-                  grep -qx 'ACTIONS_RUNNER_HOOK_JOB_COMPLETED=/usr/local/sbin/charly-runner-reclaim' /home/ubuntu/actions-runner-base/.env
-                  test -x /usr/local/sbin/charly-runner-reclaim
+                  grep -qx 'ACTIONS_RUNNER_HOOK_JOB_COMPLETED=/usr/local/sbin/charly-runner-reclaim.sh' /home/ubuntu/actions-runner-base/.env
+                  # The runner refuses a hook path that does not end in .sh/.ps1/.js, so a path
+                  # without one fails every job's post-step while its work succeeds (the arm
+                  # job reads red after arming). Assert the extension, not only the wiring.
+                  hook=$(sed -n 's/^ACTIONS_RUNNER_HOOK_JOB_COMPLETED=//p' /home/ubuntu/actions-runner-base/.env)
+                  case "$hook" in
+                    *.sh|*.ps1|*.js) ;;
+                    *) echo "hook path '${hook}' does not end in .sh/.ps1/.js — the runner refuses it"; exit 1 ;;
+                  esac
+                  test -x /usr/local/sbin/charly-runner-reclaim.sh
                   visudo -cf /etc/sudoers.d/charly-runner-reclaim
-                  sudo -l -U ubuntu | grep -q 'NOPASSWD: /usr/local/sbin/charly-runner-reclaim'
+                  sudo -l -U ubuntu | grep -q 'NOPASSWD: /usr/local/sbin/charly-runner-reclaim.sh'
                   unit=actions.runner.charly-reclaim-probe.service
                   # Synchronous: the transient unit runs to completion and its output is the step's
                   # own stdout, so there is no liveness poll and no timer keeping the unit alive.
-                  out=$(systemd-run --quiet --wait --pipe --unit="$unit" --uid=ubuntu sh -c 'f=$(mktemp); dd if=/dev/urandom of="$f" bs=1M count=64 status=none; sync; /usr/local/sbin/charly-runner-reclaim; rm -f "$f"')
+                  out=$(systemd-run --quiet --wait --pipe --unit="$unit" --uid=ubuntu sh -c 'f=$(mktemp); dd if=/dev/urandom of="$f" bs=1M count=64 status=none; sync; /usr/local/sbin/charly-runner-reclaim.sh; rm -f "$f"')
                   printf '%s\n' "$out"
                   # Reclaimed, from at least the 64 MiB written, down to fewer MiB than before.
                   # The MiB figures are read out and compared as numbers: a comparison on the
