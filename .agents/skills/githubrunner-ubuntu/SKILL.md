@@ -109,13 +109,17 @@ host at a time with the other host serving every job:
    ```
 
 2. **Rebuild** from a checkout of this repository at the ref you intend to run, with a
-   host-local deploy entity naming the box and its candy:
+   host-local deploy entity naming the box and its candy. Two identifiers are in play and
+   they are not the same entity: the VM box is `githubrunner-ubuntu` (this repository's
+   root manifest and `box/`), and the recipe is the candy `github-runner-ubuntu`
+   (`candy/github-runner-ubuntu/charly.yml`, whose entity is named `github-runner-ubuntu`),
+   which the deploy adds to that box:
 
    ```yaml
    ci-runner:
        vm:
-           from: githubrunner-ubuntu
-           add_candy: [github-runner-ubuntu]
+           from: githubrunner-ubuntu        # the VM box
+           add_candy: [github-runner-ubuntu]  # the candy that carries the recipe
            install_opts: {allow_repo_changes: true, allow_root_tasks: true, skip_incompatible: true}
    ```
 
