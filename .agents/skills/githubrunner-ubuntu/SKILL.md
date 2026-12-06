@@ -87,6 +87,56 @@ re-registers. A fleet that must serve the Blacksmith-shaped workflows passes
 their label set explicitly, e.g.
 `RUNNER_LABELS=opencharly,blacksmith-8vcpu-ubuntu-2404,blacksmith-16vcpu-ubuntu-2404,blacksmith-32vcpu-ubuntu-2404`.
 
+## Redeploying a running fleet
+
+`charly deploy add <deploy>` on a `vm:` entity REBUILDS the deployment: it writes a
+fresh disk and seed, creates the domain, and derives a new ssh publication. The guest
+comes up with the recipe applied and **no runner registered** — registration is the
+operator step above and is never carried across a rebuild. `charly update` rebuilds
+too; neither verb applies a changed recipe in place.
+
+The org fleet runs one such VM per host, four runners each, so a rebuild is done one
+host at a time with the other host serving every job:
+
+1. **Drain this host.** A unit glob does not expand for inactive units, so enumerate
+   them, then confirm the other host is still online:
+
+   ```bash
+   for u in $(systemctl list-unit-files --no-legend 'actions.runner.*.service' | awk '{print $1}'); do
+     sudo systemctl stop "$u"
+   done
+   gh api orgs/<org>/actions/runners --jq '[.runners[] | "\(.name) \(.status)"]'
+   ```
+
+2. **Rebuild** from a checkout of this repository at the ref you intend to run, with a
+   host-local deploy entity naming the box and its candy. Two identifiers are in play and
+   they are not the same entity: the VM box is `githubrunner-ubuntu` (this repository's
+   root manifest and `box/`), and the recipe is the candy `github-runner-ubuntu`
+   (`candy/github-runner-ubuntu/charly.yml`, whose entity is named `github-runner-ubuntu`),
+   which the deploy adds to that box:
+
+   ```yaml
+   ci-runner:
+       vm:
+           from: githubrunner-ubuntu        # the VM box
+           add_candy: [github-runner-ubuntu]  # the candy that carries the recipe
+           install_opts: {allow_repo_changes: true, allow_root_tasks: true, skip_incompatible: true}
+   ```
+
+   then `charly deploy add ci-runner`.
+
+3. **Read the new ssh publication** — the port recorded before the rebuild is dead:
+   `virsh -c qemu:///session dumpxml charly-ci-runner | grep -o "start='[0-9]*'"`.
+
+4. **Register** with a freshly minted token, as in the section above. A host's stored
+   `charly/secret/RUNNER_TOKEN` is stale by design: registration tokens expire after one
+   hour, and the runner's registration POST answers `404 Not Found` for an expired one.
+
+5. **Verify** both surfaces: `gh api orgs/<org>/actions/runners` lists the four runners
+   online, and the job-completed hook answers inside the guest — a transient
+   `actions.runner.*` unit charged through `systemd-run` prints
+   `file pages 64 MiB -> 0 MiB`.
+
 ## R10 gate
 
 ```bash
