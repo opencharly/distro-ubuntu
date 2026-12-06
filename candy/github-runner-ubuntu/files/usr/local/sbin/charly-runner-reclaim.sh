@@ -17,7 +17,7 @@
 set -uo pipefail
 
 if [ "$(id -u)" -ne 0 ]; then
-  exec sudo -n /usr/local/sbin/charly-runner-reclaim
+  exec sudo -n /usr/local/sbin/charly-runner-reclaim.sh
 fi
 
 cg=$(sed -n 's/^0:://p' /proc/self/cgroup)

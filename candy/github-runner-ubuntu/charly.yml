@@ -139,9 +139,9 @@ github-runner-ubuntu:
             # VM's free page reporting the freed pages return to the host. It runs as the
             # runner user through ONE sudoers entry scoped to this one command — never a
             # general sudo grant.
-            - run: "install /usr/local/sbin/charly-runner-reclaim as 0755"
-              copy: "files/usr/local/sbin/charly-runner-reclaim"
-              to: "/usr/local/sbin/charly-runner-reclaim"
+            - run: "install /usr/local/sbin/charly-runner-reclaim.sh as 0755"
+              copy: "files/usr/local/sbin/charly-runner-reclaim.sh"
+              to: "/usr/local/sbin/charly-runner-reclaim.sh"
               mode: "0755"
               run_as: root
               id: "file-runner-reclaim"
@@ -469,7 +469,7 @@ github-runner-ubuntu:
               content: |
                   GOPATH=/home/ubuntu/.cache/charly/go/path
                   GOMODCACHE=/home/ubuntu/.cache/charly/go/mod
-                  ACTIONS_RUNNER_HOOK_JOB_COMPLETED=/usr/local/sbin/charly-runner-reclaim
+                  ACTIONS_RUNNER_HOOK_JOB_COMPLETED=/usr/local/sbin/charly-runner-reclaim.sh
             # The label set used to live in two files (`/etc/charly-runner-labels` and
             # `-org`), a second source that could drift from the registration command.
             # `charly-register-runners` takes `RUNNER_LABELS` directly, so the files are
@@ -542,14 +542,23 @@ github-runner-ubuntu:
               context: [runtime]
               command: |
                   set -euo pipefail
-                  grep -qx 'ACTIONS_RUNNER_HOOK_JOB_COMPLETED=/usr/local/sbin/charly-runner-reclaim' /home/ubuntu/actions-runner-base/.env
-                  test -x /usr/local/sbin/charly-runner-reclaim
+                  grep -qx 'ACTIONS_RUNNER_HOOK_JOB_COMPLETED=/usr/local/sbin/charly-runner-reclaim.sh' /home/ubuntu/actions-runner-base/.env
+                  # The base .env is the TEMPLATE: config.sh copies it into each runner root at
+                  # registration, and the runner reads ITS OWN copy. A root registered before a
+                  # change to the template keeps the stale line, and the runner then rejects the
+                  # hook while the template reads correct — measured on the live fleet. So every
+                  # root that exists must carry the same line as the template.
+                  for f in /home/ubuntu/actions-runner/*/.env; do
+                    [ -e "$f" ] || continue
+                    grep -qx 'ACTIONS_RUNNER_HOOK_JOB_COMPLETED=/usr/local/sbin/charly-runner-reclaim.sh' "$f"
+                  done
+                  test -x /usr/local/sbin/charly-runner-reclaim.sh
                   visudo -cf /etc/sudoers.d/charly-runner-reclaim
-                  sudo -l -U ubuntu | grep -q 'NOPASSWD: /usr/local/sbin/charly-runner-reclaim'
+                  sudo -l -U ubuntu | grep -q 'NOPASSWD: /usr/local/sbin/charly-runner-reclaim.sh'
                   unit=actions.runner.charly-reclaim-probe.service
                   # Synchronous: the transient unit runs to completion and its output is the step's
                   # own stdout, so there is no liveness poll and no timer keeping the unit alive.
-                  out=$(systemd-run --quiet --wait --pipe --unit="$unit" --uid=ubuntu sh -c 'f=$(mktemp); dd if=/dev/urandom of="$f" bs=1M count=64 status=none; sync; /usr/local/sbin/charly-runner-reclaim; rm -f "$f"')
+                  out=$(systemd-run --quiet --wait --pipe --unit="$unit" --uid=ubuntu sh -c 'f=$(mktemp); dd if=/dev/urandom of="$f" bs=1M count=64 status=none; sync; /usr/local/sbin/charly-runner-reclaim.sh; rm -f "$f"')
                   printf '%s\n' "$out"
                   # Reclaimed, from at least the 64 MiB written, down to fewer MiB than before.
                   # The MiB figures are read out and compared as numbers: a comparison on the
