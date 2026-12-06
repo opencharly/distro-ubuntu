@@ -64,9 +64,8 @@ github-runner-ubuntu:
                     - npm
                     - gh
                     # skopeo: the enterprise container validations install it with
-                    # `sudo apt-get`, which this image cannot do (no passwordless sudo).
-                    # Shipping it makes the capability present so those jobs can assert
-                    # instead of install.
+                    # `sudo apt-get`. The image ships it so those jobs can assert the
+                    # capability instead of installing it into a shared guest.
                     - skopeo
                     # Playwright's Chromium runtime dependencies. A workflow's
                     # `playwright install --with-deps` runs apt as root, and this image
@@ -555,6 +554,35 @@ github-runner-ubuntu:
                   test -x /usr/local/sbin/charly-runner-reclaim.sh
                   visudo -cf /etc/sudoers.d/charly-runner-reclaim
                   sudo -l -U ubuntu | grep -q 'NOPASSWD: /usr/local/sbin/charly-runner-reclaim.sh'
+                  # The base .env is the TEMPLATE: config.sh copies it into each runner root at
+                  # registration, and the runner reads ITS OWN copy. A root registered before a
+                  # change to the template keeps the stale line, and the runner then rejects the
+                  # hook while the template reads correct. So every root that exists must carry
+                  # the same line as the template. The walk is a function so the fixture below
+                  # runs THIS loop and not a copy of its predicate.
+                  hooks_ok() {
+                    local root=$1 f
+                    for f in "$root"/actions-runner/*/.env; do
+                      [ -e "$f" ] || continue
+                      grep -qx 'ACTIONS_RUNNER_HOOK_JOB_COMPLETED=/usr/local/sbin/charly-runner-reclaim.sh' "$f" || return 1
+                    done
+                    return 0
+                  }
+                  # A fresh guest has no runner root, so the walk over the real roots passes without
+                  # reading a file. Prove the walk itself discriminates before trusting that pass: a
+                  # stale root must fail it, and the correct line must pass it.
+                  probe=$(mktemp -d)
+                  mkdir -p "$probe/actions-runner/1"
+                  printf 'ACTIONS_RUNNER_HOOK_JOB_COMPLETED=/usr/local/sbin/charly-runner-reclaim\n' > "$probe/actions-runner/1/.env"
+                  if hooks_ok "$probe"; then
+                    echo "the runner-root walk accepts a stale hook line" >&2
+                    rm -rf "$probe"
+                    exit 1
+                  fi
+                  printf 'ACTIONS_RUNNER_HOOK_JOB_COMPLETED=/usr/local/sbin/charly-runner-reclaim.sh\n' > "$probe/actions-runner/1/.env"
+                  hooks_ok "$probe"
+                  rm -rf "$probe"
+                  hooks_ok /home/ubuntu
                   unit=actions.runner.charly-reclaim-probe.service
                   # Synchronous: the transient unit runs to completion and its output is the step's
                   # own stdout, so there is no liveness poll and no timer keeping the unit alive.
