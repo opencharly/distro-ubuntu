@@ -64,9 +64,8 @@ github-runner-ubuntu:
                     - npm
                     - gh
                     # skopeo: the enterprise container validations install it with
-                    # `sudo apt-get`, which this image cannot do (no passwordless sudo).
-                    # Shipping it makes the capability present so those jobs can assert
-                    # instead of install.
+                    # `sudo apt-get`. The image ships it so those jobs can assert the
+                    # capability instead of installing it into a shared guest.
                     - skopeo
                     # Playwright's Chromium runtime dependencies. A workflow's
                     # `playwright install --with-deps` runs apt as root, and this image
