@@ -56,8 +56,8 @@ on the live fleet (2026-10-10):
 - **The module egress refuses `proxy.golang.org`'s signed `storage.googleapis.com` redirect**
   for modules the runner cache does not hold. Go's COMMA `GOPROXY` list is terminal on that
   status; the PIPE form (`https://proxy.golang.org|direct`) falls through to the module's own
-  VCS, github.com, which the runners reach. The egress itself is keeper infrastructure
-  (opencharly/.github#394).
+  VCS, github.com, which the runners reach. A job that fetches modules declares the PIPE form
+  in its own workflow; the image does not set `GOPROXY` ambiently.
 - **The job-completed hook path must end `.sh`**; the runner refuses any other extension. The
   base `.env` is the template, and a root registered before a template change keeps its stale
   copy, so the check walks every runner root.
