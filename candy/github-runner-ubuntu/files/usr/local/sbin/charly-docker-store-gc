@@ -61,9 +61,22 @@ fi
 # because docker rejects a zero `until=`).
 MIN_AGE=${CHARLY_GC_MIN_AGE:-20m}
 PRESSURE_AGE=${CHARLY_GC_PRESSURE_AGE:-70m}
+# The window in seconds, so the surplus rule can compare an activity file's age to it.
+# `0` (and any form the case does not know) disables the floor, as before.
+age_to_sec() {
+  case "$1" in
+    ''|0|0m|0s) echo 0 ;;
+    *m) echo $(( ${1%m} * 60 )) ;;
+    *h) echo $(( ${1%h} * 3600 )) ;;
+    *) echo 0 ;;
+  esac
+}
+MIN_AGE_SEC=$(age_to_sec "$MIN_AGE")
 PRESSURE_PCT=${CHARLY_GC_PRESSURE_PCT:-80}
-jobs=$(pgrep -xc Runner.Worker 2>/dev/null || true)
-jobs=${jobs:-0}
+# An UNREADABLE count is not "no jobs": be conservative and treat it as one, so a probe
+# failure can never take the idle-collection path below.
+jobs_raw=$(pgrep -xc Runner.Worker 2>/dev/null || true)
+case "${jobs_raw:-}" in ''|*[!0-9]*) jobs=1 ;; *) jobs=$jobs_raw ;; esac
 use=$(df --output=pcent / | tail -1 | tr -dc '0-9')
 
 # 2. builders whose endpoint socket is gone: their job is gone by construction
@@ -87,6 +100,11 @@ while :; do
   [ "${count:-0}" -le "${jobs:-0}" ] && break
   oldest=$(for n in $names; do [ -f "$BX/activity/$n" ] && stat -c '%Y %n' "$BX/activity/$n"; done | sort -n | head -1 | cut -d' ' -f2-)
   [ -z "$oldest" ] && break
+  # The grace is the only safe evidence that no lane started on this builder after the
+  # count probe: a builder whose last activity is younger than the window may be a job
+  # that STARTED between that probe and now, so it is never taken as surplus.
+  oldest_age=$(( $(date +%s) - $(stat -c %Y "$oldest" 2>/dev/null || echo 0) ))
+  [ "$oldest_age" -ge "${MIN_AGE_SEC:-0}" ] || break
   echo "gc: removing surplus builder '$(basename "$oldest")' (builders=$count jobs=$jobs)"
   DB buildx rm --force "$(basename "$oldest")" >/dev/null 2>&1 || break
 done
@@ -102,14 +120,22 @@ if [ "${jobs:-0}" -eq 0 ] || [ "${use:-0}" -gt "${PRESSURE_PCT:-80}" ]; then
   if [ "${jobs:-0}" -eq 0 ]; then
     # age grace: a job that started between the job-count probe above and this purge
     # would otherwise lose its containers, so nothing younger than 20 minutes is touched
+    agew="$MIN_AGE"
     case "$MIN_AGE" in 0|0m|0s) ids=$(D ps -aq);; *) ids=$(D ps -aq --filter "until=$MIN_AGE");; esac
   else
+    agew="$PRESSURE_AGE"
     case "$PRESSURE_AGE" in 0|0m|0s) ids=$(D ps -aq);; *) ids=$(D ps -aq --filter "until=$PRESSURE_AGE");; esac
   fi
   [ -n "$ids" ] && D rm -f $ids >/dev/null 2>&1
   rm -f "$BX/current" 2>/dev/null
   D volume prune -af >/dev/null 2>&1
   D image prune -af >/dev/null 2>&1
-  D builder prune -af >/dev/null 2>&1
+  # The BUILD CACHE carries the same grace the container removal above does: a cache
+  # entry younger than the window may belong to a job that started after the count
+  # probe, and an unfiltered `builder prune -af` collects every one of them. Volumes and
+  # images need no filter — prune never removes one a running container references.
+  case "${agew:-0}" in 0|0m|0s) D builder prune -af >/dev/null 2>&1 ;;
+    *) D builder prune -af --filter "until=$agew" >/dev/null 2>&1 ;;
+  esac
   echo "gc: collected (jobs=$jobs use=${use}%) -> $(df -h / | tail -1 | awk '{print $4}') free"
 fi

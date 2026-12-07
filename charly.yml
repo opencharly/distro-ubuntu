@@ -698,6 +698,43 @@ check-githubrunner-ubuntu-vm:
                 kill "$fake" 2>/dev/null || true
                 trap - EXIT
                 printf 'STORE-GC-COLLECTS-LEAK-WHILE-RUNNING-OK\n'
+            - check: with no CI job running the GC never takes a builder younger than its grace
+              id: store-gc-keeps-fresh-builder-when-idle
+              description: |
+                The idle path must scope its collection to FINISHED lanes: a builder whose last
+                activity is younger than the grace may belong to a job that started after the
+                job-count probe, so it is never surplus. The step creates a stale builder and a
+                fresh one with no job running — the race the surplus rule must survive — and
+                asserts the stale one goes while the fresh one stays.
+              stdout:
+                - contains: STORE-GC-KEEPS-FRESH-BUILDER-WHEN-IDLE-OK
+              exit_status: 0
+              timeout: 600s
+              context:
+                - runtime
+              command: |
+                set -eu
+                sudo pkill -f '/usr/local/lib/probe-runner/Runner.Worker' >/dev/null 2>&1 || true
+                # A bounded wait, not a fixed sleep: on a slow host the stray is still dying.
+                for _ in $(seq 1 50); do
+                  [ "$(pgrep -xc Runner.Worker 2>/dev/null || true)" = 0 ] && break
+                  sleep 0.1
+                done
+                test "$(pgrep -xc Runner.Worker 2>/dev/null || true)" = 0
+                for b in probe-fresh probe-stale; do
+                  sudo -u ubuntu docker buildx rm --force "$b" >/dev/null 2>&1 || true
+                  sudo -u ubuntu docker rm -f "buildx_buildkit_${b}0" >/dev/null 2>&1 || true
+                done
+                sudo -u ubuntu docker buildx create --name probe-fresh --driver docker-container >/dev/null
+                sleep 2
+                sudo -u ubuntu docker buildx create --name probe-stale --driver docker-container >/dev/null
+                touch -d '2 hours ago' /home/ubuntu/.docker/buildx/activity/probe-stale
+                sudo /usr/local/sbin/charly-docker-store-gc
+                sudo -u ubuntu docker buildx ls | grep -q probe-stale && { echo "the stale builder survived an idle GC" >&2; exit 1; }
+                sudo -u ubuntu docker buildx ls | grep -q probe-fresh || { echo "a builder younger than the grace was collected with no job running" >&2; exit 1; }
+                sudo -u ubuntu docker buildx rm --force probe-fresh >/dev/null 2>&1 || true
+                sudo -u ubuntu docker rm -f buildx_buildkit_probe-fresh0 >/dev/null 2>&1 || true
+                printf 'STORE-GC-KEEPS-FRESH-BUILDER-WHEN-IDLE-OK\n'
             - check: unprivileged user namespaces work, so bwrap-sandboxed lanes can run
               id: unprivileged-user-namespaces
               description: |
@@ -815,7 +852,11 @@ check-githubrunner-ubuntu-vm:
                 set -eu
                 # strays from an earlier step must not masquerade as an active job
                 sudo pkill -f '/usr/local/lib/probe-runner/Runner.Worker' >/dev/null 2>&1 || true
-                sleep 1
+                # A bounded wait, not a fixed sleep: on a slow host the stray is still dying.
+                for _ in $(seq 1 50); do
+                  [ "$(pgrep -xc Runner.Worker 2>/dev/null || true)" = 0 ] && break
+                  sleep 0.1
+                done
                 test "$(pgrep -xc Runner.Worker 2>/dev/null || true)" = 0
                 # idempotent: this step runs at deploy-add AND at check-live
                 docker rm -f probe-leftover >/dev/null 2>&1 || true
