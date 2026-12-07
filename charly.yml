@@ -715,7 +715,11 @@ check-githubrunner-ubuntu-vm:
               command: |
                 set -eu
                 sudo pkill -f '/usr/local/lib/probe-runner/Runner.Worker' >/dev/null 2>&1 || true
-                sleep 1
+                # A bounded wait, not a fixed sleep: on a slow host the stray is still dying.
+                for _ in $(seq 1 50); do
+                  [ "$(pgrep -xc Runner.Worker 2>/dev/null || true)" = 0 ] && break
+                  sleep 0.1
+                done
                 test "$(pgrep -xc Runner.Worker 2>/dev/null || true)" = 0
                 for b in probe-fresh probe-stale; do
                   sudo -u ubuntu docker buildx rm --force "$b" >/dev/null 2>&1 || true
@@ -848,7 +852,11 @@ check-githubrunner-ubuntu-vm:
                 set -eu
                 # strays from an earlier step must not masquerade as an active job
                 sudo pkill -f '/usr/local/lib/probe-runner/Runner.Worker' >/dev/null 2>&1 || true
-                sleep 1
+                # A bounded wait, not a fixed sleep: on a slow host the stray is still dying.
+                for _ in $(seq 1 50); do
+                  [ "$(pgrep -xc Runner.Worker 2>/dev/null || true)" = 0 ] && break
+                  sleep 0.1
+                done
                 test "$(pgrep -xc Runner.Worker 2>/dev/null || true)" = 0
                 # idempotent: this step runs at deploy-add AND at check-live
                 docker rm -f probe-leftover >/dev/null 2>&1 || true
