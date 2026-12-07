@@ -100,6 +100,11 @@ while [ "$i" -le "$RUNNER_COUNT" ]; do
     if [ ! -f "${dir}/config.sh" ]; then
       as_user cp -a "${BASE}/." "$dir/"
     fi
+    # The runner env is the TEMPLATE's, not the root's: link it, so a template change
+    # (a cache path, a hook) reaches every root registered before it at that runner's
+    # next start, without a re-registration. The root copy above lands a plain file;
+    # this link replaces it on every run.
+    as_user ln -sfn "${BASE}/.env" "${dir}/.env"
     # `.runner` is the runner's own registration record: presence means "already
     # registered", which makes a re-run idempotent instead of a --replace churn.
     if [ -f "${dir}/.runner" ]; then

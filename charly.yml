@@ -593,6 +593,38 @@ check-githubrunner-ubuntu-vm:
                 docker version --format '{{.Server.Version}}' >/dev/null &&
                 ! grep -q '^DOCKER_HOST=' /home/ubuntu/actions-runner-base/.env 2>/dev/null &&
                 printf 'SOCKET-AND-DOCKER-HOST-OK\n'
+            - check: a registered runner root's .env follows the template, so a template change reaches it
+              id: register-root-env-follows-template
+              description: |
+                A root that is already registered (`.runner` present) still takes its runtime env
+                from the runner tree's template: the registration script links the root's `.env`
+                to the template file, so a template change (a cache path, a hook) reaches every
+                root registered before it at that runner's next start. A plain copy at first
+                registration leaves the root on the old env forever. Driven against a scratch
+                RUNNER_HOME, so no runner is registered and no token is needed.
+              stdout:
+                - contains: REGISTER-ROOT-ENV-FOLLOWS-TEMPLATE-OK
+              exit_status: 0
+              context:
+                - runtime
+              command: |
+                set -eu
+                H=$(mktemp -d)
+                trap 'sudo rm -rf "$H"' EXIT
+                sudo chown ubuntu:ubuntu "$H"
+                sudo install -d -o ubuntu -g ubuntu -m 0755 "$H/actions-runner-base" "$H/actions-runner"
+                sudo install -d -o ubuntu -g ubuntu -m 0755 "$H/actions-runner/1"
+                printf 'GOPATH=/template\n' | sudo -u ubuntu tee "$H/actions-runner-base/.env" >/dev/null
+                printf 'GOPATH=/stale\n' | sudo -u ubuntu tee "$H/actions-runner/1/.env" >/dev/null
+                sudo -u ubuntu touch "$H/actions-runner/1/.runner"
+                sudo -u ubuntu install -m 0755 /bin/true "$H/actions-runner/1/config.sh"
+                sudo -u ubuntu install -m 0755 /bin/true "$H/actions-runner/1/svc.sh"
+                sudo env RUNNER_HOME="$H" RUNNER_URL=https://github.com/opencharly/probe \
+                  RUNNER_TOKEN=probe-token RUNNER_COUNT=1 \
+                  timeout 30 /usr/local/sbin/charly-register-runners >/dev/null 2>&1 || true
+                test "$(cat "$H/actions-runner/1/.env")" = "$(cat "$H/actions-runner-base/.env")"
+                test "$(readlink "$H/actions-runner/1/.env")" = "$H/actions-runner-base/.env"
+                printf 'REGISTER-ROOT-ENV-FOLLOWS-TEMPLATE-OK\n'
             - check: a co-tenant keeps a live daemon through DOCKER_HOST while a lane mutates the shared socket
               id: cotenant-isolation-under-lane-mutation
               description: |
