@@ -991,7 +991,7 @@ check-ubuntu-debootstrap-vm:
         from: ubuntu-debootstrap
         disposable: true
         lifecycle: dev
-        description: Proves the debootstrap Ubuntu 26.04 VM deploy installs the charly stack and the tailscale apt-repo cascade deterministically picks ubuntu/resolute. Boots the ubuntu-debootstrap VM under libvirt/QEMU (UEFI-insecure, q35, ext4, a derived ssh host port), overlays the charly candy via add_candy, then runs two guest subject checks — the tailscale package installed (TAILSCALE-PKG-OK) and a grep of tailscale.list for 'stable/ubuntu resolute'. The charly-install and welded-command assertions are NOT restated here — they are the shared distro-core candy's checks, run by this repo's check-ubuntu-core box (D-CHK-1 parity — one home per check).
+        description: Deploys the ubuntu-debootstrap VM (libvirt/QEMU, UEFI-insecure, q35, ext4, a derived ssh host port), overlaying the charly candy via add_candy as the deployment's substrate, and proves the bed's two tailscale subject checks — the tailscale package installed (TAILSCALE-PKG-OK) and a grep of tailscale.list for 'stable/ubuntu resolute' (the apt-repo cascade deterministically picks ubuntu/resolute). The path-anchored /usr/bin/charly install and the welded-command assertions are NOT restated or proven here — they are the shared distro-core candy's checks, run by this repo's check-ubuntu-core box (core-charly-binary / core-welded-commands; D-CHK-1 parity — one home per check).
         # tailscale is NOT in the charly binary — the charly candy supplies it via the
         # tailscale apt repo, so it must ALSO be present after deploy, which the
         # tailscale-package-installed check asserts directly (the sources.list grep proves
