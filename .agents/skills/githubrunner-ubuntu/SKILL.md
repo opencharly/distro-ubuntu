@@ -117,15 +117,25 @@ too; neither verb applies a changed recipe in place.
 The org fleet runs one such VM per host, four runners each, so a rebuild is done one
 host at a time with the other host serving every job:
 
-1. **Drain this host.** A unit glob does not expand for inactive units, so enumerate
-   them, then confirm the other host is still online:
+1. **Drain this host: remove every tag, then wait for the actions to finish.** Take away
+   the labels so no new job can match this host, and let the jobs already running complete
+   on their own — never stop a runner service mid-job and never rebuild under a running one.
+   A label set is replaced through the runner's labels endpoint, so delete the custom labels
+   outright, then poll the busy count:
 
    ```bash
-   for u in $(systemctl list-unit-files --no-legend 'actions.runner.*.service' | awk '{print $1}'); do
-     sudo systemctl stop "$u"
+   for id in $(gh api orgs/<org>/actions/runners --jq \
+       '.runners[] | select(.name | startswith("<host>-")) | .id'); do
+     gh api -X DELETE "orgs/<org>/actions/runners/$id/labels"
    done
-   gh api orgs/<org>/actions/runners --jq '[.runners[] | "\(.name) \(.status)"]'
+   until [ "$(gh api orgs/<org>/actions/runners --jq \
+       '[.runners[] | select(.name | startswith("<host>-")) | select(.busy)] | length')" = 0 ]; do
+     sleep 30
+   done
    ```
+
+   Confirm zero busy before going on; the other host serves every job while this one is
+   drained.
 
 2. **Rebuild** from a checkout of this repository at the ref you intend to run, with a
    host-local deploy entity naming the box and its candy. Two identifiers are in play and
