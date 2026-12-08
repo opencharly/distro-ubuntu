@@ -62,7 +62,7 @@ import: []
 #     deleted 15 builders, two of them live).
 #   * the store GC never prunes IMAGES while a job is in flight: `docker image prune`
 #     deletes every in-flight pull's lease and sweeps its extraction snapshot
-#     (moby/moby#53321), which failed a lane's pull mid-extract on 2026-12-08. The job
+#     (moby/moby#53321), so a pull concurrent with the sweep fails mid-extract. The job
 #     count is re-read immediately before the prune; under disk pressure the pass logs
 #     the skip and the next idle pass collects.
 #   * unprivileged user namespaces are enabled: Ubuntu 26.04's AppArmor restriction
@@ -745,10 +745,10 @@ check-githubrunner-ubuntu-vm:
               description: |
                 `docker image prune` deletes EVERY in-flight pull's lease and sweeps its
                 extraction snapshot (Docker's ImagePrune, moby/moby#53321), so a prune
-                concurrent with a lane's pull makes that pull fail mid-extract — measured
-                on runner charly-ci-no-3 on 2026-12-08. The GC must therefore never prune
-                images while a job is running, and the age filters cannot protect a pull
-                lease, so the job count is the guard. The step drives the SHIPPED script
+                concurrent with a lane's pull makes that pull fail mid-extract. The GC
+                therefore never prunes images while a job is running: the age filters
+                cannot protect a pull lease, so the job count is the guard. The step
+                drives the SHIPPED script
                 with a stub docker that records its argv, a stub sudo that runs the
                 recorded command, and a stub pgrep that reports one job, with the pressure
                 branch forced (`CHARLY_GC_PRESSURE_PCT=0`): the script must still prune

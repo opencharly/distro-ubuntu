@@ -22,13 +22,12 @@
 #
 # IMAGES ARE PRUNED ONLY WITH NO JOB IN FLIGHT. `docker image prune` deletes EVERY
 # lease labelled `moby/prune.images` — the lease each IN-FLIGHT pull created — and then
-# runs a synchronous GC (Docker's ImagePrune, moby/moby#53321). Without its lease the
-# victim pull's extraction snapshot is swept mid-apply, so the pull fails with a
-# vanishing path (`/boot: no such file or directory`), `failed to cleanup "extract-…":
-# NotFound` and `Error deleting lease …: NotFound`. Measured on runner charly-ci-no-3
-# on 2026-12-08 (opencharly/distro-ubuntu#108). A pull is not a container, so none of
-# the age filters below protect it: the job count re-read immediately before the prune
-# is the only guard that does.
+# runs a synchronous GC (Docker's ImagePrune, moby/moby#53321). Without its lease a
+# pull's extraction snapshot is swept mid-apply, so the pull fails with a vanishing path
+# (`/boot: no such file or directory`), `failed to cleanup "extract-…": NotFound` and
+# `Error deleting lease …: NotFound`. A pull is not a container, so none of the age
+# filters below protect it: the job count re-read immediately before the prune is the
+# only guard that does.
 HOST=unix:///run/docker-ci.sock
 BX=/home/ubuntu/.docker/buildx
 D() { docker --host "$HOST" "$@"; }
