@@ -997,7 +997,7 @@ check-ubuntu-debootstrap-vm:
         # tailscale-package-installed check asserts directly (the sources.list grep proves
         # only that the right suite was selected, not that the package landed).
         add_candy:
-            - '@github.com/opencharly/layer-charly:v2026.336.1912'
+            - '@github.com/opencharly/layer-charly:v2026.342.0134'
             # The bed deploys onto a VM, so the "vm" deploy substrate must be in this bed's
             # own candy closure — measured: without it, `deploy add` fails with
             # `the "vm" deploy substrate is not available in this project — its deploy plugin
