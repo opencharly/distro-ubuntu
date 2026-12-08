@@ -60,6 +60,11 @@ import: []
 #     buildx state is per-user — the first version silently read root's empty state and
 #     a whitespace bug made it treat every builder's endpoint as gone (measured: it
 #     deleted 15 builders, two of them live).
+#   * the store GC never prunes IMAGES while a job is in flight: `docker image prune`
+#     deletes every in-flight pull's lease and sweeps its extraction snapshot
+#     (moby/moby#53321), so a pull concurrent with the sweep fails mid-extract. The job
+#     count is re-read immediately before the prune; under disk pressure the pass logs
+#     the skip and the next idle pass collects.
 #   * unprivileged user namespaces are enabled: Ubuntu 26.04's AppArmor restriction
 #     breaks lanes that sandbox with bubblewrap (`bwrap: loopback: Failed RTM_NEWADDR`).
 #   * 128 GiB disk / 32 GiB RAM / 16 vCPU / 8 GiB swapfile: sized from live measurements
@@ -507,10 +512,10 @@ check-githubrunner-ubuntu-vm:
             drop-in sets DOCKER_HOST to it; simulating that lane's mutation (stop the
             stock unit, relink the shared symlink) leaves a DOCKER_HOST co-tenant
             working and the heal timer restores the symlink; the store GC collects a
-            leaked builder while another job is running, and that unprivileged user
-            namespaces work; and the runner tree plus the exact label set are in place
-            for the token-guarded registration. Nothing here registers a runner or needs
-            a secret.
+            leaked builder while another job is running and never prunes images while a
+            job is in flight, and that unprivileged user namespaces work; and the runner
+            tree plus the exact label set are in place for the token-guarded
+            registration. Nothing here registers a runner or needs a secret.
         plan:
             - check: the guest has finished first boot and the recipe's artifacts have converged
               id: cloud-init-complete
@@ -735,6 +740,55 @@ check-githubrunner-ubuntu-vm:
                 sudo -u ubuntu docker buildx rm --force probe-fresh >/dev/null 2>&1 || true
                 sudo -u ubuntu docker rm -f buildx_buildkit_probe-fresh0 >/dev/null 2>&1 || true
                 printf 'STORE-GC-KEEPS-FRESH-BUILDER-WHEN-IDLE-OK\n'
+            - check: the store GC never prunes images while a CI job is in flight
+              id: store-gc-never-prunes-images-during-a-job
+              description: |
+                `docker image prune` deletes EVERY in-flight pull's lease and sweeps its
+                extraction snapshot (Docker's ImagePrune, moby/moby#53321), so a prune
+                concurrent with a lane's pull makes that pull fail mid-extract. The GC
+                therefore never prunes images while a job is running: the age filters
+                cannot protect a pull lease, so the job count is the guard. The step
+                drives the SHIPPED script
+                with a stub docker that records its argv, a stub sudo that runs the
+                recorded command, and a stub pgrep that reports one job, with the pressure
+                branch forced (`CHARLY_GC_PRESSURE_PCT=0`): the script must still prune
+                containers, must log the image-prune skip, and must issue no `image prune`.
+                A second run with the stub reporting no job must issue `image prune`, so the
+                check proves the GUARD and not merely the absence of pruning.
+              stdout:
+                - contains: STORE-GC-NO-IMAGE-PRUNE-DURING-JOB-OK
+              exit_status: 0
+              timeout: 300s
+              context:
+                - runtime
+              command: |
+                set -eu
+                d=$(mktemp -d)
+                trap 'rm -rf "$d"' EXIT
+                # The stubs are written with printf, not heredocs: a heredoc body inherits
+                # this step's indentation, and an indented `#!` is not a shebang.
+                printf '%s\n' '#!/bin/sh' 'printf "%s\n" "$*" >> "$GC_CALLS"' > "$d/docker"
+                printf '%s\n' '#!/bin/sh' 'if [ "${1:-}" = -u ]; then shift 2; fi' 'exec "$@"' > "$d/sudo"
+                printf '%s\n' '#!/bin/sh' 'if [ "${1:-}" = -xc ]; then printf "%s\n" "$GC_JOBS"; exit 0; fi' 'exec /usr/bin/pgrep "$@"' > "$d/pgrep"
+                chmod +x "$d/docker" "$d/sudo" "$d/pgrep"
+                # A job is running and the disk-pressure branch is forced: no image prune.
+                GC_CALLS="$d/jobs.calls" GC_JOBS=1 CHARLY_GC_PRESSURE_PCT=0 CHARLY_GC_PRESSURE_AGE=0 \
+                  PATH="$d:$PATH" /usr/local/sbin/charly-docker-store-gc >"$d/jobs.out" 2>&1
+                if grep -q 'image prune' "$d/jobs.calls"; then
+                  echo "image prune ran while a job was in flight:" >&2
+                  grep 'image prune' "$d/jobs.calls" >&2
+                  exit 1
+                fi
+                grep -q 'container prune' "$d/jobs.calls" \
+                  || { echo "the GC stopped pruning containers" >&2; cat "$d/jobs.calls" >&2; exit 1; }
+                grep -q 'image prune skipped' "$d/jobs.out" \
+                  || { echo "the image-prune skip was not logged" >&2; cat "$d/jobs.out" >&2; exit 1; }
+                # No job running: the idle branch MUST prune images (the control can fail).
+                GC_CALLS="$d/idle.calls" GC_JOBS=0 CHARLY_GC_MIN_AGE=0 \
+                  PATH="$d:$PATH" /usr/local/sbin/charly-docker-store-gc >"$d/idle.out" 2>&1
+                grep -q 'image prune' "$d/idle.calls" \
+                  || { echo "the idle branch no longer prunes images" >&2; cat "$d/idle.calls" >&2; exit 1; }
+                printf 'STORE-GC-NO-IMAGE-PRUNE-DURING-JOB-OK\n'
             - check: unprivileged user namespaces work, so bwrap-sandboxed lanes can run
               id: unprivileged-user-namespaces
               description: |

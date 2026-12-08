@@ -19,6 +19,15 @@
 # (b) the surplus above the number of ACTIVE runner jobs, oldest LAST-ACTIVITY first —
 # an actively building builder updates its activity file continuously, so it is never
 # the oldest. When no job is running, nothing is in use and everything is collected.
+#
+# IMAGES ARE PRUNED ONLY WITH NO JOB IN FLIGHT. `docker image prune` deletes EVERY
+# lease labelled `moby/prune.images` — the lease each IN-FLIGHT pull created — and then
+# runs a synchronous GC (Docker's ImagePrune, moby/moby#53321). Without its lease a
+# pull's extraction snapshot is swept mid-apply, so the pull fails with a vanishing path
+# (`/boot: no such file or directory`), `failed to cleanup "extract-…": NotFound` and
+# `Error deleting lease …: NotFound`. A pull is not a container, so none of the age
+# filters below protect it: the job count re-read immediately before the prune is the
+# only guard that does.
 HOST=unix:///run/docker-ci.sock
 BX=/home/ubuntu/.docker/buildx
 D() { docker --host "$HOST" "$@"; }
@@ -109,9 +118,10 @@ while :; do
   DB buildx rm --force "$(basename "$oldest")" >/dev/null 2>&1 || break
 done
 
-# 4. always: age-filtered prune (2h) - cannot touch an in-flight lane
+# 4. always: age-filtered prune for what an in-flight lane cannot need. IMAGES ARE NOT
+#    PRUNED HERE: an image prune deletes every in-flight pull's lease (header), and the
+#    age filter applies to images only, never to those leases.
 D container prune -f --filter until=2h >/dev/null 2>&1
-D image prune -af --filter until=2h >/dev/null 2>&1
 D volume prune -af --filter until=2h >/dev/null 2>&1
 D builder prune -af --filter until=2h >/dev/null 2>&1
 
@@ -129,11 +139,21 @@ if [ "${jobs:-0}" -eq 0 ] || [ "${use:-0}" -gt "${PRESSURE_PCT:-80}" ]; then
   [ -n "$ids" ] && D rm -f $ids >/dev/null 2>&1
   rm -f "$BX/current" 2>/dev/null
   D volume prune -af >/dev/null 2>&1
-  D image prune -af >/dev/null 2>&1
+  # Images: re-read the job count RIGHT HERE. A prune deletes every in-flight pull's
+  # lease and sweeps its extraction snapshot (header), so it must never run while a lane
+  # is running — under disk pressure the pass skips it and the next idle pass collects.
+  # The count is re-read because the probe above ran before this branch decided.
+  jobs_now_raw=$(pgrep -xc Runner.Worker 2>/dev/null || true)
+  case "${jobs_now_raw:-}" in ''|*[!0-9]*) jobs_now=1 ;; *) jobs_now=$jobs_now_raw ;; esac
+  if [ "$jobs_now" -eq 0 ]; then
+    D image prune -af >/dev/null 2>&1
+  else
+    echo "gc: image prune skipped (jobs=$jobs_now; a prune deletes in-flight pull leases and sweeps their extraction, moby/moby#53321)"
+  fi
   # The BUILD CACHE carries the same grace the container removal above does: a cache
   # entry younger than the window may belong to a job that started after the count
-  # probe, and an unfiltered `builder prune -af` collects every one of them. Volumes and
-  # images need no filter — prune never removes one a running container references.
+  # probe, and an unfiltered `builder prune -af` collects every one of them. Volumes
+  # need no filter — prune never removes one a running container references.
   case "${agew:-0}" in 0|0m|0s) D builder prune -af >/dev/null 2>&1 ;;
     *) D builder prune -af --filter "until=$agew" >/dev/null 2>&1 ;;
   esac
