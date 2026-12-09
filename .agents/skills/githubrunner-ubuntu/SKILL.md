@@ -108,63 +108,11 @@ their label set explicitly, e.g.
 
 ## Redeploying a running fleet
 
-`charly deploy add <deploy>` on a `vm:` entity REBUILDS the deployment: it writes a
-fresh disk and seed, creates the domain, and derives a new ssh publication. The guest
-comes up with the recipe applied and **no runner registered** — registration is the
-operator step above and is never carried across a rebuild. `charly update` rebuilds
-too; neither verb applies a changed recipe in place.
-
-The org fleet runs one such VM per host, four runners each, so a rebuild is done one
-host at a time with the other host serving every job:
-
-1. **Drain this host: remove every tag, then wait for the actions to finish.** Take away
-   the labels so no new job can match this host, and let the jobs already running complete
-   on their own — never stop a runner service mid-job and never rebuild under a running one.
-   A label set is replaced through the runner's labels endpoint, so delete the custom labels
-   outright, then poll the busy count:
-
-   ```bash
-   for id in $(gh api orgs/<org>/actions/runners --jq \
-       '.runners[] | select(.name | startswith("<host>-")) | .id'); do
-     gh api -X DELETE "orgs/<org>/actions/runners/$id/labels"
-   done
-   until [ "$(gh api orgs/<org>/actions/runners --jq \
-       '[.runners[] | select(.name | startswith("<host>-")) | select(.busy)] | length')" = 0 ]; do
-     sleep 30
-   done
-   ```
-
-   Confirm zero busy before going on; the other host serves every job while this one is
-   drained.
-
-2. **Rebuild** from a checkout of this repository at the ref you intend to run, with a
-   host-local deploy entity naming the box and its candy. Two identifiers are in play and
-   they are not the same entity: the VM box is `githubrunner-ubuntu` (this repository's
-   root manifest and `box/`), and the recipe is the candy `github-runner-ubuntu`
-   (`candy/github-runner-ubuntu/charly.yml`, whose entity is named `github-runner-ubuntu`),
-   which the deploy adds to that box:
-
-   ```yaml
-   ci-runner:
-       vm:
-           from: githubrunner-ubuntu        # the VM box
-           add_candy: [github-runner-ubuntu]  # the candy that carries the recipe
-           install_opts: {allow_repo_changes: true, allow_root_tasks: true, skip_incompatible: true}
-   ```
-
-   then `charly deploy add ci-runner`.
-
-3. **Read the new ssh publication** — the port recorded before the rebuild is dead:
-   `virsh -c qemu:///session dumpxml charly-ci-runner | grep -o "start='[0-9]*'"`.
-
-4. **Register** with a freshly minted token, as in the section above. A host's stored
-   `charly/secret/RUNNER_TOKEN` is stale by design: registration tokens expire after one
-   hour, and the runner's registration POST answers `404 Not Found` for an expired one.
-
-5. **Verify** both surfaces: `gh api orgs/<org>/actions/runners` lists the four runners
-   online, and the job-completed hook answers inside the guest — a transient
-   `actions.runner.*` unit charged through `systemd-run` prints
-   `file pages 64 MiB -> 0 MiB`.
+`charly deploy add <deploy>` and `charly update` REBUILD a `vm:` deployment: a fresh disk and
+seed, and NO runner registered — registration is the operator step above. The org fleet runs one
+such VM per host with four runners each, rebuilt ONE host at a time, whichever host is free, and
+drained first so no job is interrupted. The step-by-step procedure, the exact drain/restore calls
+and the verification the fleet uses: `references/fleet-update.md`.
 
 ## R10 gate
 
