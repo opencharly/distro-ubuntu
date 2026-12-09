@@ -63,11 +63,12 @@ comes back on the old recipe while the update reports success.
    ci-runner:
        vm:
            from: githubrunner-ubuntu        # the VM box
-           add_candy: [github-runner-ubuntu]  # the candy that carries the recipe
+           add_candy: [github-runner-ubuntu:v<CalVer>]  # the candy that carries the recipe, at the pin to deploy
            install_opts: {allow_repo_changes: true, allow_root_tasks: true, skip_incompatible: true}
    ```
 
-   then `charly deploy add ci-runner`. The fleet hosts drive this sequence through
+   The fleet host's `add_candy` carries the pin (the paragraph before step 1); the untagged name is only the generic
+   local form. Then `charly deploy add ci-runner`. The fleet hosts drive this sequence through
    `~/charly-ci/rolling-rebuild.sh`: it destroys the domain and its disk, runs
    `charly update`, waits for the guest's SSH, mints a registration token and calls
    `charly-register-runners`. If the rebuild fails after the drain, restore the label set
@@ -76,7 +77,7 @@ comes back on the old recipe while the update reports success.
 3. **Read the new ssh publication** — the port recorded before the rebuild is dead:
    `virsh -c qemu:///session dumpxml charly-ci-runner | grep -o "start='[0-9]*'"`.
 
-4. **Register** with a freshly minted token, as in the section above. A host's stored
+4. **Register** with a freshly minted token, as in the skill's registration section. A host's stored
    `charly/secret/RUNNER_TOKEN` is stale by design: registration tokens expire after one
    hour, and the runner's registration POST answers `404 Not Found` for an expired one.
 
