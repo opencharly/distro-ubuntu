@@ -483,7 +483,7 @@ github-runner-ubuntu:
             # The label set used to live in two files (`/etc/charly-runner-labels` and
             # `-org`), a second source that could drift from the registration command.
             # `charly-register-runners` takes `RUNNER_LABELS` directly, so the files are
-            # deleted rather than kept as a parallel input (R5/R2).
+            # deleted rather than kept as a parallel input (C6/C4).
             - run: "step 23 \u2014 if ! swapon --show=NAME | grep -q '^/swapfile$'; then fallocate -l 8G "
               id: "cmd-23-if-swapon-show-name-grep-q-swapfile-then"
               run_as: root

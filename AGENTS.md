@@ -33,7 +33,7 @@ Canonical files:
 - `.github/workflows/tag-on-merge.yml` — the CalVer tag at every merge commit.
 - `README.md` — user overview only; never agent guidance.
 
-## Load these skills first (R0)
+## Load these skills first (C0)
 
 - `/charly-distros:ubuntu` — the Ubuntu 26.04 base image (adopt-mode uid-1000
   `ubuntu`).
@@ -68,7 +68,7 @@ Run it with:
 
 It is the required C11 gate for every runtime change to this repository — a box, a candy, a VM,
 a builder, a package or a `default:` value. A change that touches only prose runs the
-documentation-only change class instead (`/charly-check:check`, "the R10 gate by change class").
+documentation-only change class instead (`/charly-check:check`, "the C11 gate by change class").
 
 The box's VM is built from Ubuntu's VM recipe, so a run first proves that the recipe builds
 and boots. On that fresh disposable VM it then proves:
