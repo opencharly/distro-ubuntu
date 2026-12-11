@@ -67,6 +67,9 @@ github-runner-ubuntu:
                     # `sudo apt-get`. The image ships it so those jobs can assert the
                     # capability instead of installing it into a shared guest.
                     - skopeo
+                    # arm64 binaries execute through binfmt_misc, so an arm64 test runs on this x86
+                    # runner, the binaries it starts included.
+                    - qemu-user-binfmt
                     # Playwright's Chromium runtime dependencies. A workflow's
                     # `playwright install --with-deps` runs apt as root, and this image
                     # deliberately grants the runner no sudo (the same decision the
@@ -316,7 +319,7 @@ github-runner-ubuntu:
                   # `check-chromium-runtime` would otherwise fail on the very substrate this
                   # recipe targets.
                   apt-get install -y -qq --no-install-recommends \
-                    git libdigest-sha-perl nodejs npm gh build-essential skopeo \
+                    git libdigest-sha-perl nodejs npm gh build-essential skopeo qemu-user-binfmt \
                     python3-pip python3-venv unzip zip tree moreutils \
                     bc less lsof strace netcat-openbsd dnsutils ripgrep ruby \
                     libnss3 libnspr4 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64 \
@@ -324,6 +327,13 @@ github-runner-ubuntu:
                     libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2t64 \
                     libatspi2.0-0t64 libx11-6 libxcb1 libxext6 libglib2.0-0t64 \
                     fonts-liberation fonts-unifont
+            - check: arm64 binaries execute on the runner
+              id: check-arm64-binfmt
+              context: [runtime]
+              command: |
+                  cat /proc/sys/fs/binfmt_misc/qemu-aarch64
+                  grep -qx enabled /proc/sys/fs/binfmt_misc/qemu-aarch64
+                  grep -q '^flags:.*F' /proc/sys/fs/binfmt_misc/qemu-aarch64
             - run: "step 9 \u2014 usermod -aG docker ubuntu"
               id: "cmd-09-usermod-ag-docker-ubuntu"
               run_as: root
