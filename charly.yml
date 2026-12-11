@@ -25,7 +25,7 @@
 default:
     image_registry: ghcr.io/opencharly
 import: []
-# Disposable R10 test bed for the CI-runner Ubuntu VM (kind:check) — the recipe the
+# Disposable C11 test bed for the CI-runner Ubuntu VM (kind:check) — the recipe the
 # org's own self-hosted runner fleet uses on host `no` for the Blacksmith-shaped CI of
 # opencharly/openclaw-enterprise, whose lanes need a rootful Docker daemon, privileged
 # k3s node containers and systemd — none of which a rootless pod can provide.
@@ -168,7 +168,7 @@ githubrunner-ubuntu:
                     <target type='virtio' name='org.qemu.guest_agent.0'/>
                   </channel>
                 </devices>
-# Disposable R10 bed for the CI-runner VM entity above. `disposable: true` is the sole
+# Disposable C11 bed for the CI-runner VM entity above. `disposable: true` is the sole
 # authorization for the unattended destroy+rebuild `charly check run` drives. Every step
 # is anchored on the MECHANISM it proves, never on a proxy for it: the pinned Docker
 # version the CI asserts, the daemon/socket split that keeps co-tenant lanes alive, the
@@ -436,7 +436,7 @@ check-githubrunner-ubuntu-disk:
                 grep -q 'VERSION_CODENAME=resolute' /etc/os-release
                 echo DISK-BUILD-OK
         description: |
-            R10 proof of githubrunner-ubuntu-disk. Fails without that entity, and therefore gives the
+            C11 proof of githubrunner-ubuntu-disk. Fails without that entity, and therefore gives the
             boot-disk builder the coverage the KubeVirt bed structurally cannot.
 check-githubrunner-ubuntu-vmi:
     kubevirt:
@@ -486,7 +486,7 @@ check-githubrunner-ubuntu-vmi:
                   || { echo "missing Chromium runtime package: libnss3" >&2; exit 1; }
                 echo DEPLOY-SCOPE-TOOLCHAIN-OK
         description: |
-            R10 proof of the KubeVirt form of the CI-runner recipe, on the configured quant-dev
+            C11 proof of the KubeVirt form of the CI-runner recipe, on the configured quant-dev
             cluster. The candy is composed by THIS deploy over the substrate's managed
             port-forward, so a green run proves the recipe is substrate-independent rather than
             libvirt-specific, and that the data_volume/EFI/q35 boot path carries it.
@@ -502,7 +502,7 @@ check-githubrunner-ubuntu-vm:
         disposable: true
         lifecycle: dev
         description: |
-            Sole R10 proof of the co-tenant-safe CI-runner VM recipe. Boots the
+            Sole C11 proof of the co-tenant-safe CI-runner VM recipe. Boots the
             githubrunner-ubuntu cloud_image VM (UEFI-insecure, q35, 128 GiB, a derived
             ssh host port) and asserts, from inside the guest, the six things the host `no`
             fleet depends on: Docker client+server are exactly 29.4.0 as the CI's
@@ -525,7 +525,7 @@ check-githubrunner-ubuntu-vm:
                 split, both timers, the store GC, the runner tree, the swapfile), so a bed
                 that starts asserting as soon as ssh answers races the guest and reports
                 recipe failures that are really "not applied yet" — measured on the first two
-                R10 runs, where `resources-and-timers` failed with an empty stderr and every
+                C11 runs, where `resources-and-timers` failed with an empty stderr and every
                 one of its conditions was true two minutes later. A cloud-init ERROR fails
                 loudly with its detail rather than waiting out the timeout.
               stdout:
@@ -833,7 +833,7 @@ check-githubrunner-ubuntu-vm:
                 the store GC and the socket heal are enabled at boot, the journal is capped, the
                 root filesystem really is the 128 GiB disk (asserted as a magnitude: the
                 filesystem reports 122.9G once GPT overhead is taken off, and a guessed exact
-                string is what made this step fail on the first R10 run — the point is that
+                string is what made this step fail on the first C11 run — the point is that
                 disk_size reached the guest, which is a mistake made twice on the live host),
                 and the 8 GiB swapfile is active. Each condition reports its OWN value when it
                 fails, because the first version failed with an empty stderr and named nothing.
@@ -981,7 +981,7 @@ check-ubuntu-core:
             allow_root_tasks: true
             skip_incompatible: true
 
-# Disposable R10 test bed for the ubuntu bootstrap VM (kind:check — the
+# Disposable C11 test bed for the ubuntu bootstrap VM (kind:check — the
 # 2026-05 deploy→check unification moved repo-shipped disposable beds out of
 # deploy.yml). disposable: true is the sole authorization for the unattended
 # destroy+rebuild driven by `charly check run check-ubuntu-debootstrap-vm`.

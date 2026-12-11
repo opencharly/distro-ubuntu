@@ -36,7 +36,7 @@ D() { docker --host "$HOST" "$@"; }
 DB() { sudo -u ubuntu docker --host "$HOST" "$@"; }
 # EVERY builder buildx knows about, except the built-in `default` docker-driver one:
 # keying on the name shape `builder-<hex>` that setup-buildx-action generates missed
-# every builder a lane created under any other name (measured in the R10 bed).
+# every builder a lane created under any other name (measured in the C11 bed).
 builder_names() {
   DB buildx ls 2>/dev/null | awk '{print $1}' | grep -vE '^(NAME/NODE|\\_|$)' | sed 's/\*$//' | grep -vx default
 }
