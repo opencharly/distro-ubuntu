@@ -460,7 +460,7 @@ github-runner-ubuntu:
             # root directory. This is runner-side state (never a
             # DOCKER_HOST or any other value that changes what a job observes), written to
             # the runner tree's `.env`, which the Actions runner sources at start.
-            - run: "create the shared Go and tool cache directories"
+            - run: "create the shared Go cache directories"
               id: "go-cache-dirs"
               # Created AS THE RUNNER USER, under its own home: no root-owned cache parent and
               # no chown of a shared root directory. actions/setup-go's post step can create
@@ -470,8 +470,7 @@ github-runner-ubuntu:
               command: |
                   install -d -m 0755 "/home/ubuntu/.cache/charly/go/mod"
                   install -d -m 0755 "/home/ubuntu/.cache/charly/go/path"
-                  install -d -m 0755 "/home/ubuntu/.cache/charly/tool"
-            - run: "write the runner .env with the shared Go and tool cache paths"
+            - run: "write the runner .env with the shared Go cache paths and the module proxy list"
               id: "file-runner-go-env"
               write: "/home/ubuntu/actions-runner-base/.env"
               run_as: ubuntu
@@ -479,7 +478,7 @@ github-runner-ubuntu:
               content: |
                   GOPATH=/home/ubuntu/.cache/charly/go/path
                   GOMODCACHE=/home/ubuntu/.cache/charly/go/mod
-                  RUNNER_TOOL_CACHE=/home/ubuntu/.cache/charly/tool
+                  GOPROXY=https://proxy.golang.org|direct
                   ACTIONS_RUNNER_HOOK_JOB_COMPLETED=/usr/local/sbin/charly-runner-reclaim.sh
             # The label set used to live in two files (`/etc/charly-runner-labels` and
             # `-org`), a second source that could drift from the registration command.
@@ -524,19 +523,22 @@ github-runner-ubuntu:
             # this asserts the exact line rather than the file's existence: a stale value
             # (the old default /var/run/docker.sock) would pass an existence check and
             # still send every lane to the wrong daemon.
-            - check: the runner .env points Go and the tool cache at the VM's shared caches
+            - check: the runner .env points Go at the VM's shared caches and a proxy list that falls through
               id: check-go-cache-env
               run_as: root
               context: [runtime]
               command: |
                   set -euo pipefail
                   grep -qx 'GOMODCACHE=/home/ubuntu/.cache/charly/go/mod' /home/ubuntu/actions-runner-base/.env
-                  # ONE tool cache for the four listeners: the runner resolves every action's
-                  # toolchain under this path instead of the per-runner _work/_tool default.
-                  grep -qx 'RUNNER_TOOL_CACHE=/home/ubuntu/.cache/charly/tool' /home/ubuntu/actions-runner-base/.env
+                  # The pipe form moves on to `direct` after any proxy error; the comma
+                  # form stops at a 403.
+                  grep -qx 'GOPROXY=https://proxy.golang.org|direct' /home/ubuntu/actions-runner-base/.env
+                  # Each listener keeps its own tool cache: a setup action installs a version
+                  # by removing and copying a directory, with no lock between runners.
+                  if grep -q '^RUNNER_TOOL_CACHE=' /home/ubuntu/actions-runner-base/.env; then exit 1; fi
                   # NEGATIVE assertion: a future edit that re-introduces the GOCACHE override
                   # must fail the build, not silently return to the state that panicked.
-                  ! grep -q '^GOCACHE=' /home/ubuntu/actions-runner-base/.env
+                  if grep -q '^GOCACHE=' /home/ubuntu/actions-runner-base/.env; then exit 1; fi
             - check: the runner tree carries NO DOCKER_HOST override, so jobs see the default socket
               id: check-no-docker-host-override
               run_as: root
