@@ -99,6 +99,16 @@ github-runner-ubuntu:
                     - libglib2.0-0t64
                     - fonts-liberation
                     - fonts-unifont
+        # Four runner lanes share the VM as one user, so a process one lane's job, a runner
+        # worker or the kernel SIGKILLs in another lane leaves only "signal: killed" behind.
+        # charly-sigkill-trace records every SIGKILL with its sender in the init's log.
+        service:
+            - name: charly-sigkill-trace
+              exec: /usr/local/sbin/charly-sigkill-trace
+              restart: always
+              stdout: journal
+              scope: system
+              enable: true
         plan:
             - run: "install /etc/systemd/system/docker-ci.service as 0644"
               copy: "files/etc/systemd/system/docker-ci.service"
@@ -153,6 +163,12 @@ github-runner-ubuntu:
               mode: "0440"
               run_as: root
               id: "file-runner-reclaim-sudoers"
+            - run: "install /usr/local/sbin/charly-sigkill-trace as 0755"
+              copy: "files/usr/local/sbin/charly-sigkill-trace"
+              to: "/usr/local/sbin/charly-sigkill-trace"
+              mode: "0755"
+              run_as: root
+              id: "file-sigkill-trace"
             # The enterprise k3s validations need br_netfilter and the bridge sysctls. They
             # are HOST root operations, and the runner deliberately has no passwordless
             # sudo, so the image carries them at boot instead of the workflow doing it.
@@ -547,6 +563,34 @@ github-runner-ubuntu:
                   set -euo pipefail
                   # Absent OR empty is correct; a set value changes what jobs observe.
                   ! grep -q '^DOCKER_HOST=' /home/ubuntu/actions-runner-base/.env 2>/dev/null
+            # The record must name both ends of a kill: a probe process is SIGKILLed from this
+            # check's own shell, and the service's line for it must carry the probe's pid and
+            # this shell's pid as the sender. The wait is the log's own follow, bounded.
+            - check: every SIGKILL on the VM is recorded with the process that sent it
+              id: check-sigkill-trace
+              run_as: root
+              context: [runtime]
+              command: |
+                  set -euo pipefail
+                  test -d /sys/kernel/tracing/instances/charly-sigkill
+                  since=$(date '+%Y-%m-%d %H:%M:%S')
+                  sleep 300 & victim=$!
+                  kill -9 "$victim"
+                  if wait "$victim"; then echo "the probe $victim was not killed" >&2; exit 1; fi
+                  # The check runs under sh, so the follow is a plain pipeline and grep's own status
+                  # decides it: pipefail is off for this one pipeline, because the follow always ends
+                  # by its bound or by the pipe's close, never with 0.
+                  set +o pipefail
+                  if found=$(timeout 15 journalctl -f -o cat -t charly-sigkill-trace --since "$since" \
+                    | grep -m1 -E "^sigkill sender=$$ tgid=$$ comm=[^ ]+ target=$victim "); then
+                    # printf, not echo: sh's echo expands backslashes the record's command line carries.
+                    printf '%s\n' "$found"
+                  else
+                    # Name what the tracer did record, on one line, so the failure explains itself.
+                    seen=$(journalctl -o cat -t charly-sigkill-trace --since "$since" --no-pager | tail -n 5 | tr '\n' '|')
+                    printf 'no record of sender=%s target=%s within 15s; the tracer wrote: %s\n' "$$" "$victim" "${seen:-nothing}" >&2
+                    exit 1
+                  fi
             # The hook must be wired AND able to run: the .env line names it with the extension the
             # runner accepts, the sudoers
             # entry is valid and grants exactly it, and the script works end to end. The

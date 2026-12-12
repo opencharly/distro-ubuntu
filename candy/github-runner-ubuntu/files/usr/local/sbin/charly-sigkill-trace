@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# charly-sigkill-trace — record every SIGKILL on this VM with the process that sent it.
+#
+# Four runner lanes share this VM as one user, so a SIGKILL that one lane's job, a runner
+# worker or the kernel sends to another lane's process leaves only "signal: killed" in the
+# victim's log. This service names the sender: it enables the kernel's
+# `signal:signal_generate` tracepoint in a private trace instance, filtered to signal 9, and
+# writes one line per kill to its own standard output (the init's log):
+#
+#   sigkill sender=<pid> tgid=<tgid> comm=<comm> target=<pid> target_comm=<comm> parent=<ppid> cmd=<cmdline> parent_cmd=<cmdline>
+#
+# The command lines come last because they are free text: a `sh -c` sender carries its whole
+# script, so every control character in them (newlines included) is written as a space and the
+# record stays one line.
+#
+# The private instance leaves the global trace buffer alone, and the instance is removed
+# when the service stops. A kernel without tracefs or without the event fails the service,
+# so a VM that cannot record kills says so instead of looking quiet.
+set -euo pipefail
+
+tracing=/sys/kernel/tracing
+event=events/signal/signal_generate
+instance="$tracing/instances/charly-sigkill"
+
+if [ ! -d "$tracing/$event" ]; then
+  echo "charly-sigkill-trace: $tracing/$event is missing; this kernel cannot record kills" >&2
+  exit 1
+fi
+# An instance left by a killed previous run of this service is this service's own; remove it.
+if [ -d "$instance" ]; then
+  echo 0 > "$instance/$event/enable"
+  rmdir "$instance"
+fi
+mkdir "$instance"
+# The pipe is read through fd 3, so the exit trap can close it: an instance with an open
+# trace_pipe cannot be removed.
+trap 'exec 3<&-; echo 0 > "$instance/$event/enable"; rmdir "$instance"' EXIT
+echo 'sig == 9' > "$instance/$event/filter"
+echo 1 > "$instance/options/record-tgid"
+echo 1 > "$instance/$event/enable"
+echo "charly-sigkill-trace: recording every SIGKILL"
+
+# The command line of a live process. A sender is often gone before its line is read (a
+# short-lived runc init, a shell that exited); that is a fact of the record, written as
+# <exited>, and the /proc entry is tested first so a vanished process costs no error line.
+cmdline() {
+  local c
+  if [ -r "/proc/$1/cmdline" ] && c=$(tr '\000-\037' ' ' < "/proc/$1/cmdline"); then printf '%s' "${c% }"; else printf '<exited>'; fi
+}
+parent() {
+  local p
+  if [ -r "/proc/$1/status" ] && p=$(awk '/^PPid:/ {print $2}' "/proc/$1/status"); then printf '%s' "$p"; else printf '0'; fi
+}
+
+# A trace line: "<comm>-<tid> (<tgid>) [cpu] flags time: signal_generate: sig=9 ... comm=<c> pid=<p> grp=..."
+re='^ *(.+)-([0-9]+) +\( *([0-9-]+)\) .*signal_generate: sig=9 .*comm=(.*) pid=([0-9]+) grp='
+exec 3< "$instance/trace_pipe"
+while IFS= read -r -u 3 line; do
+  if [[ ! $line =~ $re ]]; then
+    echo "sigkill unparsed: $line"
+    continue
+  fi
+  comm=${BASH_REMATCH[1]} tid=${BASH_REMATCH[2]} tgid=${BASH_REMATCH[3]}
+  target_comm=${BASH_REMATCH[4]} target=${BASH_REMATCH[5]}
+  # The kernel writes "-----" for the thread group of a task it could not resolve.
+  [[ $tgid =~ ^[0-9]+$ ]] || tgid=$tid
+  ppid=$(parent "$tgid")
+  echo "sigkill sender=$tid tgid=$tgid comm=$comm target=$target target_comm=$target_comm parent=$ppid cmd=$(cmdline "$tgid") parent_cmd=$(cmdline "$ppid")"
+done
