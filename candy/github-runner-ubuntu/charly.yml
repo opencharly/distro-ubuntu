@@ -124,11 +124,14 @@ github-runner-ubuntu:
                   set -eu
                   systemctl mask --now apt-daily.timer apt-daily-upgrade.timer
                   export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
+                  # The declared deadline for the dpkg lock, in seconds: an upgrade run the
+                  # timers began holds it for minutes, and past this the build fails.
+                  lock_deadline=900
                   apt-get update -qq
                   # The journal is the guest's one log, and it is capped; rsyslog copies it
                   # into /var/log with no cap.
-                  apt-get -o DPkg::Lock::Timeout=900 purge -y -qq rsyslog
-                  apt-get -o DPkg::Lock::Timeout=900 upgrade -y -qq --with-new-pkgs
+                  apt-get -o DPkg::Lock::Timeout="$lock_deadline" purge -y -qq rsyslog
+                  apt-get -o DPkg::Lock::Timeout="$lock_deadline" upgrade -y -qq --with-new-pkgs
             - run: "install /etc/systemd/system/docker-ci.service as 0644"
               copy: "files/etc/systemd/system/docker-ci.service"
               to: "/etc/systemd/system/docker-ci.service"
