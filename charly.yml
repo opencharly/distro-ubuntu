@@ -122,8 +122,8 @@ githubrunner-ubuntu:
         source:
             kind: cloud_image
             distro: ubuntu
-            url: https://cloud-images.ubuntu.com/resolute/20260927/resolute-server-cloudimg-amd64.img
-            checksum: {type: sha256, value: 8800651811af9a85465ad1d552add729947bb16488dddb4a9b5305a3d97332b2}
+            url: https://cloud-images.ubuntu.com/resolute/20261129/resolute-server-cloudimg-amd64.img
+            checksum: {type: sha256, value: 28e6cfe70a195c262710462f8047639f7948b48adcb4a3f1417fe1a53850ab6d}
             base_user: ubuntu
         backend: libvirt
         disk_size: 128G
