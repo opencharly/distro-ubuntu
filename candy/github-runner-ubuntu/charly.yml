@@ -110,6 +110,28 @@ github-runner-ubuntu:
               scope: system
               enable: true
         plan:
+            # THE GUEST IS UPGRADED WHEN IT IS BUILT, NEVER WHILE IT SERVES JOBS. The base
+            # image's apt timers install upgrades at a time of their own, and needrestart then
+            # restarts every service that maps an upgraded library: the runners and the
+            # daemons, under whatever job they run. A rebuild is the guest's upgrade.
+            # apt-get does the upgrade itself and waits, bounded, for a dpkg lock another run
+            # holds: an upgrade of D-Bus or systemd cuts a `systemctl` wait on a unit.
+            - run: "turn the in-place apt upgrades off and install the base image's pending upgrades"
+              id: "cmd-base-upgrade"
+              run_as: root
+              context: [deploy]
+              command: |
+                  set -eu
+                  systemctl mask --now apt-daily.timer apt-daily-upgrade.timer
+                  export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
+                  # The declared deadline for the dpkg lock, in seconds: an upgrade run the
+                  # timers began holds it for minutes, and past this the build fails.
+                  lock_deadline=900
+                  apt-get update -qq
+                  # The journal is the guest's one log, and it is capped; rsyslog copies it
+                  # into /var/log with no cap.
+                  apt-get -o DPkg::Lock::Timeout="$lock_deadline" purge -y -qq rsyslog
+                  apt-get -o DPkg::Lock::Timeout="$lock_deadline" upgrade -y -qq --with-new-pkgs
             - run: "install /etc/systemd/system/docker-ci.service as 0644"
               copy: "files/etc/systemd/system/docker-ci.service"
               to: "/etc/systemd/system/docker-ci.service"
@@ -563,6 +585,19 @@ github-runner-ubuntu:
                   set -euo pipefail
                   # Absent OR empty is correct; a set value changes what jobs observe.
                   ! grep -q '^DOCKER_HOST=' /home/ubuntu/actions-runner-base/.env 2>/dev/null
+            - check: no timer of the base image upgrades packages under a running job
+              id: check-no-inplace-upgrades
+              run_as: root
+              context: [runtime]
+              command: |
+                  set -eu
+                  for t in apt-daily.timer apt-daily-upgrade.timer; do
+                    systemctl is-enabled "$t" | grep -qx masked
+                    if systemctl is-active --quiet "$t"; then echo "$t is active" >&2; exit 1; fi
+                  done
+                  # Against the package lists the build fetched: nothing is left to upgrade.
+                  plan=$(apt-get -s upgrade --with-new-pkgs)
+                  if printf '%s\n' "$plan" | grep '^Inst '; then echo "packages are still pending" >&2; exit 1; fi
             # The record must name both ends of a kill: a probe process is SIGKILLed from this
             # check's own shell, and the service's line for it must carry the probe's pid and
             # this shell's pid as the sender. The wait is the log's own follow, bounded.
