@@ -12,5 +12,5 @@ ubuntu-debootstrap-builder:
             - debian:13
             - debian
         candy:
-            - '@github.com/opencharly/layer-debootstrap-builder:v2026.272.0019'
+            - '@github.com/opencharly/layer-debootstrap-builder:v2026.338.1039'
             - ubuntu-skills
