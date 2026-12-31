@@ -22,9 +22,10 @@
 #  Directly buildable: `charly box build ubuntu` (the build verb defaults to this
 #  charly.yml). From the parent repo: `charly -C box/ubuntu box build
 #  ubuntu`, or anywhere: `charly --repo opencharly/distro-ubuntu box build ubuntu`.
+repo: github.com/opencharly/distro-ubuntu
 default:
     image_registry: ghcr.io/opencharly
-import: []
+import: {}
 # Disposable C11 test bed for the CI-runner Ubuntu VM (kind:check) — the recipe the
 # org's own self-hosted runner fleet uses on host `no` for the Blacksmith-shaped CI of
 # opencharly/openclaw-enterprise, whose lanes need a rootful Docker daemon, privileged
@@ -1069,11 +1070,7 @@ ubuntu-debootstrap:
                 - systemctl enable --now ssh
                 - systemctl enable --now qemu-guest-agent
                 - "{ ip a; echo ===listen===; ss -tlnp; echo ===ssh===; systemctl status ssh --no-pager; } > /boot/charly-diag.txt 2>&1"
-discover:
-    - path: box
-      recursive: true
-    - path: candy
-      recursive: true
+discover: [box, candy]
 githubrunner-ubuntu-skill:
     skill:
         name: githubrunner-ubuntu
